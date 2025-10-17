@@ -1,0 +1,120 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Records</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;500;700;900&display=swap" rel="stylesheet">
+<style>
+body{font-family:Montserrat;margin:0;background:#071012;color:#fff;padding:24px}
+.container{max-width:1200px;margin:0 auto}
+.topnav{display:flex;gap:8px;margin-bottom:12px}
+.topnav a{color:#fff;text-decoration:none;background:rgba(255,255,255,0.06);padding:8px 10px;border-radius:8px}
+.table-wrap{background:rgba(255,255,255,0.95);color:#111;border-radius:10px;padding:12px}
+table{width:100%;border-collapse:separate;border-spacing:0 10px}
+th{background:#6d8b4a;color:#062014;padding:10px;border-radius:6px}
+td{background:#fff;padding:12px;border-radius:6px}
+img{width:120px;height:90px;object-fit:cover;border-radius:8px}
+input{padding:10px;border-radius:8px;border:none;width:320px;margin-bottom:12px}
+button{padding:8px 12px;border-radius:8px;border:none;background:#2ecc71;color:#062014;font-weight:700}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="topnav">
+    <a href="index.html">Home</a><a href="add.html">Add</a><a href="sales.html">Sales</a><a href="deleted.html">Deleted</a>
+  </div>
+
+  <h2>Cattle Records</h2>
+  <input id="q" placeholder="Search name, tag, breed or location">
+  <button id="exp">Export CSV</button>
+
+  <div class="table-wrap">
+    <table id="tbl">
+      <thead><tr><th>Photo</th><th>Name</th><th>Ear Tag</th><th>DOB</th><th>Breed</th><th>Gender</th><th>Location</th><th>Health</th><th>Actions</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const API = '/api';
+function sessionPin(){ return sessionStorage.getItem('derlinh_pin') || ''; }
+
+if(!sessionPin()){ 
+  alert('Please enter PIN first'); 
+  location.href = '/'; 
+}
+async function fetchCattle(){
+  const res = await fetch(API + '/cattle');
+  return await res.json();
+}
+function downloadCSV(text, filename){
+  const blob = new Blob([text], {type:'text/csv'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+}
+function rowHTML(c,i){
+  return `<tr>
+    <td><img src="${c.photo}"></td>
+    <td>${c.name}</td><td>${c.earTag}</td><td>${c.dob}</td><td>${c.breed}</td><td>${c.gender}</td><td>${c.location || 'N/A'}</td><td>${c.health}</td>
+    <td>
+      <button onclick="edit(${i})">Edit</button>
+      <button onclick="del(${i})" style="background:#e74c3c;color:#fff">Delete</button>
+      <button onclick="sell(${i})" style="background:#ff9800;color:#fff">Sell</button>
+    </td>
+  </tr>`;
+}
+async function loadTable(filter=''){
+  const data = await fetchCattle();
+  const tbody = document.querySelector('#tbl tbody');
+  tbody.innerHTML = '';
+  data.forEach((c,i)=>{
+    if(filter){
+      const f = filter.toLowerCase();
+      if(!(c.name.toLowerCase().includes(f) || c.earTag.toLowerCase().includes(f) || (c.breed||'').toLowerCase().includes(f) || (c.location||'').toLowerCase().includes(f))) return;
+    }
+    tbody.insertAdjacentHTML('beforeend', rowHTML(c,i));
+  });
+}
+document.getElementById('q').addEventListener('input', e => loadTable(e.target.value));
+document.getElementById('exp').addEventListener('click', async ()=>{
+  const data = await fetchCattle();
+  let csv = 'Name,EarTag,DOB,Breed,Gender,Location,Health\n';
+  data.forEach(c => csv += `"${c.name}","${c.earTag}","${c.dob}","${c.breed}","${c.gender}","${(c.location||'')}","${(c.health||'')}"\n`);
+  downloadCSV(csv, 'cattle_records.csv');
+});
+async function edit(i){ // open edit by fetching record and redirecting to add page with index param
+  const data = await fetchCattle();
+  const rec = data[i];
+  // store temporarily in session and go to add page for editing
+  sessionStorage.setItem('derlinh_edit_index', i);
+  sessionStorage.setItem('derlinh_edit_record', JSON.stringify(rec));
+  location.href = '/add.html';
+}
+async function del(i){
+  const pin = sessionPin();
+  if(!pin) return alert('Enter PIN on dashboard first');
+  const reason = prompt('Reason for deleting:');
+  if(!reason) return;
+  const res = await fetch(API + '/cattle/' + i, {
+    method:'DELETE',
+    headers:{ 'Content-Type':'application/json', 'x-pin': pin },
+    body: JSON.stringify({ reason })
+  });
+  if(res.ok){ alert('Deleted'); loadTable(); } else {alert('Error deleting');}
+}
+async function sell(i){
+  const pin = sessionPin();
+  if(!pin) return alert('Enter PIN on dashboard first');
+  const price = prompt('Sale price:');
+  if(!price) return;
+  const data = await fetchCattle();
+  const c = data[i];
+  const res = await fetch(API + '/sales', {
+    method:'POST', headers: { 'Content-Type':'application/json','x-pin':pin }, body: JSON.stringify({ name:c.name, earTag:c.earTag, price, date: new Date().toLocaleString() })
+  });
+  if(res.ok){ alert('Sale recorded'); loadTable(); } else alert('Error');
+}
+loadTable();
+</script>
+</body>
+</html>
